@@ -1,13 +1,15 @@
-"""Игровые объекты: игрок с анимацией и предметы.
+"""Игровые объекты: игрок, враги (компьютерные игроки), предметы.
 
   AnimatedSprite (arcade.Sprite)
-    └── Player
+    ├── Player
+    └── Enemy
+          └── BugEnemy — патрулирует участок земли
   Pickup (arcade.Sprite)
 """
 import math
 import arcade
 
-from .constants import asset
+from .constants import asset, TILE, PLAYER_HP, INVULNERABLE_TIME
 
 _TEX_CACHE = {}
 
@@ -51,9 +53,20 @@ class Player(AnimatedSprite):
             "walk": [f"player_walk{i}.png" for i in range(4)],
             "jump": ["player_jump.png"],
         }, fps=10)
+        self.hp = PLAYER_HP
+        self.invulnerable = 0.0
         self.spawn = (0, 0)
 
+    def hurt(self):
+        """Получить урон. Возвращает True, если урон прошёл."""
+        if self.invulnerable > 0:
+            return False
+        self.hp -= 1
+        self.invulnerable = INVULNERABLE_TIME
+        return True
+
     def tick(self, dt, on_ground):
+        self.invulnerable = max(0.0, self.invulnerable - dt)
         if self.change_x > 0:
             self.facing = 0
         elif self.change_x < 0:
@@ -65,14 +78,50 @@ class Player(AnimatedSprite):
         else:
             self.set_state("idle")
         self.update_animation(dt)
+        # мигание при неуязвимости
+        self.alpha = 120 if self.invulnerable > 0 and int(self.invulnerable * 12) % 2 else 255
+
+
+class Enemy(AnimatedSprite):
+    """Базовый класс компьютерного противника."""
+    kind = "enemy"
+
+    def think(self, dt, player, game):
+        """Логика ИИ — переопределяется в наследниках."""
+
+    def tick(self, dt, player, game):
+        self.think(dt, player, game)
+        self.update_animation(dt)
+
+
+class BugEnemy(Enemy):
+    """Жук-робот: ходит туда-обратно на 2 клетки от точки появления."""
+    kind = "bug"
+    RANGE = 2 * TILE
+
+    def __init__(self, x):
+        super().__init__({"walk": ["bug_walk0.png", "bug_walk1.png"]}, fps=6)
+        self.left_bound, self.right_bound = x - self.RANGE, x + self.RANGE
+        self.speed = 1.6
+        self.change_x = self.speed
+
+    def think(self, dt, player, game):
+        self.center_x += self.change_x
+        if self.center_x < self.left_bound:
+            self.center_x, self.change_x = self.left_bound, self.speed
+        elif self.center_x > self.right_bound:
+            self.center_x, self.change_x = self.right_bound, -self.speed
+        self.facing = 0 if self.change_x > 0 else 1
 
 
 class Pickup(arcade.Sprite):
-    """Медаль — даёт очки, слегка покачивается и мерцает."""
+    """Предмет: медаль (очки) или аптечка-сердце."""
 
-    def __init__(self, x, y):
-        self.frames = [tex_pair(f)[0] for f in ("item_medal0.png", "item_medal1.png")]
+    def __init__(self, kind, x, y):
+        files = {"medal": ["item_medal0.png", "item_medal1.png"], "heart": ["item_heart.png"]}[kind]
+        self.frames = [tex_pair(f)[0] for f in files]
         super().__init__(self.frames[0], center_x=x, center_y=y)
+        self.kind = kind
         self.base_y = y
         self.t = x * 0.01
 

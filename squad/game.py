@@ -1,9 +1,9 @@
-"""Игровой экран: уровень из карты, анимированный игрок, медали, шипы, плавная камера."""
+"""Игровой экран: уровень из карты, игрок, враги, предметы, здоровье, проигрыш и финиш."""
 import arcade
 
-from .constants import (SCREEN_W, SCREEN_H, TILE, GRAVITY, PLAYER_SPEED, PLAYER_JUMP, SCORE_MEDAL,
-                        FONT, COLOR_TEXT, COLOR_ACCENT, COLOR_BG, asset)
-from .entities import Player, Pickup
+from .constants import (SCREEN_W, SCREEN_H, TILE, GRAVITY, PLAYER_SPEED, PLAYER_JUMP, STOMP_BOUNCE,
+                        PLAYER_HP, SCORE_MEDAL, SCORE_ENEMY, FONT, COLOR_TEXT, COLOR_ACCENT, COLOR_BG, asset)
+from .entities import Player, BugEnemy, Pickup, tex_pair
 from .levels import LEVELS
 
 
@@ -18,8 +18,10 @@ class GameView(arcade.View):
         self.camera = arcade.Camera2D()
         self.gui_camera = arcade.Camera2D()
         self.keys = set()                # множество нажатых клавиш
-        self.finished = False
+        self.finished = False            # уровень пройден
+        self.game_over = False           # кончились сердца
         self.score = 0
+        self.kills = 0
         self.load_level(level)
 
     def load_level(self, n):
@@ -32,6 +34,7 @@ class GameView(arcade.View):
         self.walls = arcade.SpriteList(use_spatial_hash=True)
         self.hazards = arcade.SpriteList(use_spatial_hash=True)
         self.pickups = arcade.SpriteList()
+        self.enemies = arcade.SpriteList()
         self.flag = arcade.SpriteList()
         self.player = Player()
         self.player_list = arcade.SpriteList()
@@ -56,9 +59,9 @@ class GameView(arcade.View):
                     s = arcade.Sprite(asset("tile_spikes.png"), center_x=x)
                     s.bottom = bottom
                     self.hazards.append(s)
-                elif ch == "*":
-                    self.pickups.append(Pickup(x, y))
-                    self.medals_total += 1
+                elif ch in "*h":
+                    self.pickups.append(Pickup("medal" if ch == "*" else "heart", x, y))
+                    self.medals_total += ch == "*"
                 elif ch == "P":
                     self.player.center_x = x
                     self.player.bottom = bottom
@@ -67,19 +70,29 @@ class GameView(arcade.View):
                     f = arcade.Sprite(asset("flag.png"), center_x=x)
                     f.bottom = bottom
                     self.flag.append(f)
+                elif ch == "b":
+                    e = BugEnemy(x)
+                    e.center_x = x
+                    e.bottom = bottom
+                    self.enemies.append(e)
         self.engine = arcade.PhysicsEnginePlatformer(self.player, walls=self.walls, gravity_constant=GRAVITY)
         self.medals_taken = 0
 
-    def respawn(self):
-        self.player.center_x, self.player.center_y = self.player.spawn
-        self.player.change_x = self.player.change_y = 0
+    def hurt_player(self, knock=0):
+        p = self.player
+        if p.hurt():
+            if knock:
+                p.change_y = 9
+                p.center_x += knock * 24
+            if p.hp <= 0:
+                self.game_over = True
 
     def on_show_view(self):
         self.window.background_color = COLOR_BG
         self.camera.position = (SCREEN_W / 2, SCREEN_H / 2)
 
     def on_update(self, dt):
-        if self.finished:
+        if self.finished or self.game_over:
             return
         p = self.player
         left = arcade.key.LEFT in self.keys or arcade.key.A in self.keys
@@ -87,14 +100,34 @@ class GameView(arcade.View):
         p.change_x = (right - left) * PLAYER_SPEED
         self.engine.update()
         p.tick(dt, self.engine.can_jump())
+        for e in self.enemies:
+            e.tick(dt, p, self)
         for pk in self.pickups:
             pk.tick(dt)
 
-        if p.top < -TILE or arcade.check_for_collision_with_list(p, self.hazards):
-            self.respawn()                               # пропасть или шипы — на старт
+        if p.top < -TILE:                                # пропасть: минус сердце и на старт
+            self.hurt_player()
+            p.center_x, p.center_y = p.spawn
+            p.change_y = 0
+        if arcade.check_for_collision_with_list(p, self.hazards):
+            self.hurt_player(knock=-1 if p.facing == 0 else 1)
+
+        # враги: прыжок сверху уничтожает, касание сбоку — урон
+        for e in arcade.check_for_collision_with_list(p, self.enemies):
+            if p.change_y < 0 and p.bottom > e.center_y - 6:
+                self.score += SCORE_ENEMY[e.kind]
+                self.kills += 1
+                e.remove_from_sprite_lists()
+                p.change_y = STOMP_BOUNCE
+            else:
+                self.hurt_player(knock=1 if p.center_x > e.center_x else -1)
+
         for pk in arcade.check_for_collision_with_list(p, self.pickups):
-            self.score += SCORE_MEDAL
-            self.medals_taken += 1
+            if pk.kind == "medal":
+                self.score += SCORE_MEDAL
+                self.medals_taken += 1
+            elif p.hp < PLAYER_HP:
+                p.hp += 1
             pk.remove_from_sprite_lists()
         if arcade.check_for_collision_with_list(p, self.flag):
             self.finished = True
@@ -108,14 +141,21 @@ class GameView(arcade.View):
     def on_draw(self):
         self.clear()
         self.camera.use()
-        for sl in (self.walls, self.hazards, self.flag, self.pickups, self.player_list):
+        for sl in (self.walls, self.hazards, self.flag, self.pickups, self.enemies, self.player_list):
             sl.draw(pixelated=True)
         self.gui_camera.use()
-        text(self.level_name, 20, SCREEN_H - 40, 20)
-        text(f"Медали: {self.medals_taken}/{self.medals_total}", 420, SCREEN_H - 40, 20)
+        heart = tex_pair("item_heart.png")[0]
+        for i in range(PLAYER_HP):
+            arcade.draw_texture_rect(heart, arcade.XYWH(30 + i * 42, SCREEN_H - 30, 36, 32),
+                                     alpha=255 if i < self.player.hp else 60, pixelated=True)
+        text(self.level_name, 170, SCREEN_H - 40, 20)
+        text(f"Медали: {self.medals_taken}/{self.medals_total}", 520, SCREEN_H - 40, 20)
         text(f"Очки: {self.score}", SCREEN_W - 20, SCREEN_H - 40, 22, COLOR_ACCENT, "right", True)
         if self.finished:
             text("Уровень пройден!", SCREEN_W / 2, SCREEN_H / 2 + 20, 40, COLOR_ACCENT, "center", True)
+            text(f"Очки: {self.score}   ·   R — заново", SCREEN_W / 2, SCREEN_H / 2 - 30, 22, COLOR_TEXT, "center")
+        elif self.game_over:
+            text("Игра окончена", SCREEN_W / 2, SCREEN_H / 2 + 20, 40, (255, 120, 120), "center", True)
             text(f"Очки: {self.score}   ·   R — заново", SCREEN_W / 2, SCREEN_H / 2 - 30, 22, COLOR_TEXT, "center")
 
     def on_key_press(self, key, modifiers):

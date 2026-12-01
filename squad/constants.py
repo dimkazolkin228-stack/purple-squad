@@ -12,9 +12,15 @@ ASSETS = os.path.join(ROOT, "assets")
 GRAVITY = 1.1
 PLAYER_SPEED = 6.0
 PLAYER_JUMP = 18.0
+STOMP_BOUNCE = 12.0
+
+# игрок
+PLAYER_HP = 3
+INVULNERABLE_TIME = 1.2
 
 # очки
 SCORE_MEDAL = 100
+SCORE_ENEMY = {"bug": 50}
 
 FONT = "Arial"
 COLOR_TEXT = (240, 232, 255)
