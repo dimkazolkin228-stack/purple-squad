@@ -3,7 +3,7 @@
   AnimatedSprite (arcade.Sprite)
     ├── Player
     └── Enemy
-          └── BugEnemy — патрулирует участок земли
+          └── BugEnemy — патрулирует участок опоры (PatrolMixin)
   Pickup (arcade.Sprite)
 """
 import math
@@ -94,24 +94,32 @@ class Enemy(AnimatedSprite):
         self.update_animation(dt)
 
 
-class BugEnemy(Enemy):
-    """Жук-робот: ходит туда-обратно на 2 клетки от точки появления."""
-    kind = "bug"
-    RANGE = 2 * TILE
+class PatrolMixin:
+    """Ходьба между двумя границами (left, right), найденными по карте уровня."""
 
-    def __init__(self, x):
-        super().__init__({"walk": ["bug_walk0.png", "bug_walk1.png"]}, fps=6)
-        self.left_bound, self.right_bound = x - self.RANGE, x + self.RANGE
-        self.speed = 1.6
-        self.change_x = self.speed
+    def setup_patrol(self, left, right, speed):
+        self.left_bound, self.right_bound, self.speed = left, right, speed
+        self.change_x = speed
 
-    def think(self, dt, player, game):
+    def patrol(self):
         self.center_x += self.change_x
         if self.center_x < self.left_bound:
-            self.center_x, self.change_x = self.left_bound, self.speed
+            self.center_x, self.change_x = self.left_bound, abs(self.speed)
         elif self.center_x > self.right_bound:
-            self.center_x, self.change_x = self.right_bound, -self.speed
+            self.center_x, self.change_x = self.right_bound, -abs(self.speed)
         self.facing = 0 if self.change_x > 0 else 1
+
+
+class BugEnemy(PatrolMixin, Enemy):
+    """Жук-робот: патрулирует участок опоры, на краю разворачивается."""
+    kind = "bug"
+
+    def __init__(self, left, right):
+        super().__init__({"walk": ["bug_walk0.png", "bug_walk1.png"]}, fps=6)
+        self.setup_patrol(left, right, 1.6)
+
+    def think(self, dt, player, game):
+        self.patrol()
 
 
 class Pickup(arcade.Sprite):

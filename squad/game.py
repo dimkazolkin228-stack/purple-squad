@@ -40,6 +40,20 @@ class GameView(arcade.View):
         self.player_list = arcade.SpriteList()
         self.player_list.append(self.player)
         self.medals_total = 0
+        SOLID = set("#=C")
+
+        def cell(c, r):
+            return grid[r][c] if 0 <= r < rows and 0 <= c < cols else "#"
+
+        def patrol_bounds(c, r):
+            """Границы патруля: идём влево и вправо, пока впереди нет стены и под ногами есть опора."""
+            left = c
+            while cell(left - 1, r) not in SOLID and cell(left - 1, r + 1) in SOLID:
+                left -= 1
+            right = c
+            while cell(right + 1, r) not in SOLID and cell(right + 1, r + 1) in SOLID:
+                right += 1
+            return left * TILE + TILE / 2, right * TILE + TILE / 2
 
         for r, row in enumerate(grid):
             for c, ch in enumerate(row):
@@ -71,9 +85,12 @@ class GameView(arcade.View):
                     f.bottom = bottom
                     self.flag.append(f)
                 elif ch == "b":
-                    e = BugEnemy(x)
+                    rg = r
+                    while rg < rows - 1 and cell(c, rg + 1) not in SOLID:   # опускаем на ближайшую опору
+                        rg += 1
+                    e = BugEnemy(*patrol_bounds(c, rg))
                     e.center_x = x
-                    e.bottom = bottom
+                    e.bottom = (rows - 1 - rg) * TILE
                     self.enemies.append(e)
         self.engine = arcade.PhysicsEnginePlatformer(self.player, walls=self.walls, gravity_constant=GRAVITY)
         self.medals_taken = 0
