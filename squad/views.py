@@ -209,7 +209,7 @@ class GameView(arcade.View):
                     self.player.bottom = bottom(r)
                     self.player.spawn = (self.player.center_x, self.player.center_y)
                 elif ch == "F":
-                    f = arcade.Sprite(asset("flag.png"), center_x=x)
+                    f = arcade.Sprite(asset("flag_locked.png"), center_x=x)
                     f.bottom = bottom(r)
                     self.flag.append(f)
                 elif ch in "bs":
@@ -226,6 +226,10 @@ class GameView(arcade.View):
                     e.center_x, e.center_y = x, y
                     self.enemies.append(e)
         self.engine = arcade.PhysicsEnginePlatformer(self.player, walls=self.walls, gravity_constant=GRAVITY)
+        self.enemies_total = len(self.enemies)
+        self.flag_open = self.enemies_total == 0
+        self.flag_hint_cd = 0.0
+        self.banner = None               # [текст, цвет, оставшееся время] — сообщение по центру экрана
 
     # ---- служебное
     def popup(self, s, x, y, color=COLOR_ACCENT):
@@ -314,9 +318,23 @@ class GameView(arcade.View):
                 self.popup("+1 ♥", pk.center_x, pk.center_y + 20, (255, 140, 160))
             pk.remove_from_sprite_lists()
 
+        # флаг открывается только после уничтожения всех врагов уровня
+        if not self.flag_open and len(self.enemies) == 0:
+            self.flag_open = True
+            self.flag[0].texture = arcade.load_texture(asset("flag.png"))
+            self.banner = ["Все враги уничтожены — ФЛАГ ОТКРЫТ!", (190, 165, 255), 2.5]
+        self.flag_hint_cd = max(0.0, self.flag_hint_cd - dt)
         if arcade.check_for_collision_with_list(p, self.flag):
-            self.finish_level()
-            return
+            if self.flag_open:
+                self.finish_level()
+                return
+            if self.flag_hint_cd == 0:
+                self.banner = [f"Флаг закрыт — уничтожьте всех врагов: осталось {len(self.enemies)}", (255, 150, 150), 2.0]
+                self.flag_hint_cd = 1.5
+        if self.banner:
+            self.banner[2] -= dt
+            if self.banner[2] <= 0:
+                self.banner = None
 
         for item in list(self.popups):
             item[2] += 1.2
@@ -365,8 +383,15 @@ class GameView(arcade.View):
             arcade.draw_texture_rect(tex, arcade.XYWH(30 + i * 42, SCREEN_H - 28, 36, 32), alpha=255 if i < self.player.hp else 60, pixelated=True)
         text(f"Патроны: {self.player.ammo}", 170, SCREEN_H - 38, 18)
         text(f"Медали: {self.medals_taken}/{self.medals_total}", 360, SCREEN_H - 38, 18)
+        left = len(self.enemies)
+        text(f"Враги: {left}" if left else "Враги: 0 ✓", 545, SCREEN_H - 38, 18,
+             (255, 150, 150) if left else (170, 140, 255), "left", True)
         text(self.level_name, 880, SCREEN_H - 38, 18, COLOR_TEXT, "center", True)
         text(f"Очки: {self.score}", SCREEN_W - 20, SCREEN_H - 38, 20, COLOR_ACCENT, "right", True)
+        if self.banner:
+            msg, color, _ = self.banner
+            panel(SCREEN_W / 2 - 430, SCREEN_W / 2 + 430, SCREEN_H - 130, SCREEN_H - 76, (26, 16, 40, 225))
+            text(msg, SCREEN_W / 2, SCREEN_H - 112, 22, color, "center", True)
 
     def on_key_press(self, key, modifiers):
         self.keys.add(key)
@@ -518,7 +543,7 @@ class HelpView(arcade.View):
         ("Esc / P", "пауза"),
         ("Медали ★", f"+{SCORE_MEDAL} очков"),
         ("Сердце / ящик патронов", "здоровье / +8 патронов"),
-        ("Флаг", "выход с уровня"),
+        ("Флаг", "выход, открывается после всех врагов"),
     ]
 
     def __init__(self, back):
@@ -532,7 +557,7 @@ class HelpView(arcade.View):
             y = 540 - i * 50
             text(k, SCREEN_W / 2 - 90, y, 22, COLOR_ACCENT, "right", True)
             text("— " + v, SCREEN_W / 2 - 70, y, 22)
-        text("Цель: дойти до флага на каждом уровне. Медали и враги — очки. 3 сердца.",
+        text("Цель: на каждом уровне уничтожить всех врагов, чтобы открыть флаг. Медали — очки. 3 сердца.",
              SCREEN_W / 2, 80, 16, COLOR_TEXT, "center")
         text("Esc / Enter — назад", SCREEN_W / 2, 40, 16, COLOR_TEXT, "center")
 
