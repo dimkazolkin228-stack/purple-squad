@@ -30,7 +30,6 @@ SCORE_TIME_BONUS_MAX = 1000     # бонус за быстрое прохожд�
 FONT = "Arial"
 COLOR_TEXT = (240, 232, 255)
 COLOR_ACCENT = (242, 210, 122)
-COLOR_BG = (40, 30, 64)
 COLOR_PANEL = (26, 16, 40, 200)
 
 
