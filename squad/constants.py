@@ -7,12 +7,16 @@ TILE = 64                       # размер тайла в пикселях (�
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(ROOT, "assets")
+RECORDS_FILE = os.path.join(ROOT, "records.json")
 
 # физика
 GRAVITY = 1.1
 PLAYER_SPEED = 6.0
 PLAYER_JUMP = 18.0
 STOMP_BOUNCE = 12.0
+DOUBLE_JUMP_PERFECT = 17.0      # второй прыжок, нажатый вовремя (в верхней точке)
+DOUBLE_JUMP_WEAK = 11.0         # второй прыжок, нажатый не вовремя
+PERFECT_WINDOW = 5.0            # |вертикальная скорость| меньше этого — «вовремя»
 
 # игрок
 PLAYER_HP = 3

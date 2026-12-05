@@ -64,6 +64,7 @@ class Player(AnimatedSprite):
         self.shoot_cooldown = 0.0
         self.shoot_flash = 0.0
         self.spawn = (0, 0)
+        self.air_jumps = 1             # сколько дополнительных прыжков осталось в воздухе
 
     def hurt(self):
         """Получить урон. Возвращает True, если урон прошёл."""
@@ -72,6 +73,17 @@ class Player(AnimatedSprite):
         self.hp -= 1
         self.invulnerable = INVULNERABLE_TIME
         return True
+
+    def double_jump(self, perfect_speed, weak_speed, window):
+        """Второй прыжок в воздухе. Сила зависит от тайминга: в верхней точке
+        траектории (вертикальная скорость близка к нулю) прыжок полный.
+        Возвращает None, если прыжков не осталось, иначе True/False — «идеально» или нет."""
+        if self.air_jumps <= 0:
+            return None
+        self.air_jumps -= 1
+        perfect = abs(self.change_y) < window
+        self.change_y = perfect_speed if perfect else weak_speed
+        return perfect
 
     def try_shoot(self):
         if self.shoot_cooldown > 0 or self.ammo <= 0:
@@ -86,6 +98,8 @@ class Player(AnimatedSprite):
         self.invulnerable = max(0.0, self.invulnerable - dt)
         self.shoot_cooldown = max(0.0, self.shoot_cooldown - dt)
         self.shoot_flash = max(0.0, self.shoot_flash - dt)
+        if on_ground:
+            self.air_jumps = 1
         if self.change_x > 0:
             self.facing = 0
         elif self.change_x < 0:

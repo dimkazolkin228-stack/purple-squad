@@ -5,10 +5,12 @@ from collections import deque
 import arcade
 
 from .constants import (TITLE, SCREEN_W, SCREEN_H, TILE, GRAVITY, PLAYER_SPEED, PLAYER_JUMP, STOMP_BOUNCE,
+                        DOUBLE_JUMP_PERFECT, DOUBLE_JUMP_WEAK, PERFECT_WINDOW,
                         PLAYER_HP, SCORE_MEDAL, SCORE_ENEMY, SCORE_HP_BONUS, SCORE_TIME_BONUS_MAX,
                         FONT, COLOR_TEXT, COLOR_ACCENT, COLOR_PANEL, asset)
 from .entities import Player, BugEnemy, DroneEnemy, SoldierEnemy, Pickup, tex_pair
 from .levels import LEVELS
+from .records import RecordTable
 
 SOLID = set("#=C")
 
@@ -67,7 +69,7 @@ class Background:
 
 # ---------------------------------------------------------------- MENU
 class MenuView(arcade.View):
-    ITEMS = ["Играть", "Управление", "Выход"]
+    ITEMS = ["Играть", "Рекорды", "Управление", "Выход"]
 
     def __init__(self):
         super().__init__()
@@ -103,6 +105,8 @@ class MenuView(arcade.View):
         item = self.ITEMS[self.selected]
         if item == "Играть":
             self.window.show_view(GameView())
+        elif item == "Рекорды":
+            self.window.show_view(RecordsView(back=self))
         elif item == "Управление":
             self.window.show_view(HelpView(back=self))
         else:
@@ -366,8 +370,15 @@ class GameView(arcade.View):
 
     def on_key_press(self, key, modifiers):
         self.keys.add(key)
-        if key in (arcade.key.UP, arcade.key.W, arcade.key.SPACE) and self.engine.can_jump():
+        jump_keys = (arcade.key.UP, arcade.key.W, arcade.key.SPACE)
+        double_keys = (arcade.key.DOWN, arcade.key.S) + jump_keys
+        if key in jump_keys and self.engine.can_jump():
             self.player.change_y = PLAYER_JUMP
+        elif key in double_keys and not self.engine.can_jump():
+            res = self.player.double_jump(DOUBLE_JUMP_PERFECT, DOUBLE_JUMP_WEAK, PERFECT_WINDOW)
+            if res is not None:
+                self.popup("ИДЕАЛЬНО!" if res else "рано / поздно", self.player.center_x, self.player.bottom - 10,
+                           COLOR_ACCENT if res else (200, 190, 220))
         elif key in (arcade.key.J, arcade.key.F, arcade.key.LCTRL):
             b = self.player.try_shoot()
             if b:
@@ -426,32 +437,82 @@ class LevelDoneView(arcade.View):
 
 
 class EndView(arcade.View):
-    """Конец игры: победа или поражение."""
+    """Конец игры: победа или поражение + ввод имени для таблицы рекордов."""
 
     def __init__(self, score, level, won):
         super().__init__()
         self.score, self.level, self.won = score, level, won
+        self.table = RecordTable()
+        self.name = ""
+        self.need_name = self.table.is_record(score)
+        self.place = None
+
+    def on_text(self, s):
+        """Ввод символов (в т. ч. кириллицы): arcade передаёт событие текущему экрану."""
+        if self.need_name and s.isprintable() and len(self.name) < 14:
+            self.name += s
 
     def on_draw(self):
         self.clear((26, 16, 40))
         title = "ПОБЕДА! База противника захвачена" if self.won else "ОТРЯД ПОТЕРЯЛ БОЙЦА"
         text(title, SCREEN_W / 2, 520, 38, COLOR_ACCENT if self.won else (255, 120, 120), "center", True)
         text(f"Набрано очков: {self.score}", SCREEN_W / 2, 450, 28, COLOR_TEXT, "center", True)
-        text(f"Дошли до уровня {self.level}", SCREEN_W / 2, 400, 22, COLOR_TEXT, "center")
-        text("Enter — в меню   ·   R — играть снова", SCREEN_W / 2, 220, 20, COLOR_TEXT, "center")
+        if self.need_name:
+            text("Новый рекорд! Введите имя и нажмите Enter:", SCREEN_W / 2, 360, 22, COLOR_TEXT, "center")
+            panel(SCREEN_W / 2 - 220, SCREEN_W / 2 + 220, 280, 330, (122, 79, 192, 230))
+            cursor = "_" if int(time.time() * 2) % 2 else " "
+            text(self.name + cursor, SCREEN_W / 2, 293, 26, COLOR_ACCENT, "center", True)
+        else:
+            if self.place:
+                text(f"Вы заняли {self.place}-е место в таблице рекордов", SCREEN_W / 2, 360, 22, COLOR_TEXT, "center")
+            text("Enter — таблица рекордов   ·   R — играть снова", SCREEN_W / 2, 220, 20, COLOR_TEXT, "center")
 
     def on_key_press(self, key, modifiers):
+        if self.need_name:
+            if key == arcade.key.BACKSPACE:
+                self.name = self.name[:-1]
+            elif key == arcade.key.ENTER:
+                self.place = self.table.add(self.name.strip(), self.score, self.level)
+                self.need_name = False
+            return
         if key == arcade.key.ENTER:
-            self.window.show_view(MenuView())
+            self.window.show_view(RecordsView(back=MenuView(), highlight=self.place))
         elif key == arcade.key.R:
             self.window.show_view(GameView())
 
+
+class RecordsView(arcade.View):
+    def __init__(self, back, highlight=None):
+        super().__init__()
+        self.back, self.highlight = back, highlight
+        self.table = RecordTable()
+
+    def on_draw(self):
+        self.clear((26, 16, 40))
+        text("ТАБЛИЦА РЕКОРДОВ", SCREEN_W / 2, 620, 40, COLOR_ACCENT, "center", True)
+        cols = [(260, "№"), (330, "Имя"), (640, "Очки"), (800, "Уровень"), (960, "Дата")]
+        for x, h in cols:
+            text(h, x, 550, 18, COLOR_ACCENT, "left", True)
+        if not self.table.records:
+            text("Пока пусто — сыграйте первым!", SCREEN_W / 2, 450, 22, COLOR_TEXT, "center")
+        for i, r in enumerate(self.table.records):
+            y = 505 - i * 40
+            if self.highlight == i + 1:
+                panel(240, 1060, y - 10, y + 28, (122, 79, 192, 200))
+            for (x, _), v in zip(cols, (i + 1, r["name"], r["score"], r["level"], r["date"])):
+                text(str(v), x, y, 18)
+        text("Esc / Enter — назад", SCREEN_W / 2, 40, 16, COLOR_TEXT, "center")
+
+    def on_key_press(self, key, modifiers):
+        if key in (arcade.key.ESCAPE, arcade.key.ENTER):
+            self.window.show_view(self.back)
 
 
 class HelpView(arcade.View):
     LINES = [
         ("← → / A D", "движение"),
         ("↑ / W / Пробел", "прыжок"),
+        ("↓ / S в воздухе", "двойной прыжок (в верхней точке сильнее)"),
         ("J / F / Ctrl / ЛКМ", "выстрел (патроны ограничены)"),
         ("Прыжок на врага сверху", "уничтожить жука или солдата"),
         ("Esc / P", "пауза"),
